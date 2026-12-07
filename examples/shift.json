@@ -1,0 +1,21 @@
+{
+  "steps": [
+    {"id": "release", "op": "release", "body": {"program_id": "P", "sources": [
+      {"source_id": "B", "kind": "bed", "start": 1, "end": 4, "samples": [2, 5, 5]},
+      {"source_id": "T", "kind": "spoken", "start": 2, "end": 3, "samples": [3]},
+      {"source_id": "U", "kind": "spoken", "start": 3, "end": 4, "samples": [2]},
+      {"source_id": "C", "kind": "bed", "start": 5, "end": 6, "samples": [-2]}
+    ]}, "expect": {"program_id": "P", "status": "frozen"}},
+    {"id": "preview", "op": "preview", "body": {"program_id": "P", "beat": 2}, "expect": {"mix": 8, "contributions": [{"source_id": "B", "kind": "bed", "sample": 5}, {"source_id": "T", "kind": "spoken", "sample": 3}]}},
+    {"id": "preview_excluded", "op": "preview", "body": {"program_id": "P", "beat": 2, "exclude": "T"}, "expect": {"mix": 5, "contributions": [{"source_id": "B", "kind": "bed", "sample": 5}]}},
+    {"id": "load_main", "op": "load", "body": {"output": "main", "program_id": "P"}, "expect": {"status": "loaded", "next_beat": 1}},
+    {"id": "load_hall", "op": "load", "body": {"output": "hall", "program_id": "P"}, "expect": {"status": "loaded", "next_beat": 1}},
+    {"id": "main_first", "op": "advance", "body": {"output": "main", "program_id": "P", "beat": 1}, "expect": {"status": "played", "mix": 2, "next_beat": 2}},
+    {"id": "hall_first", "op": "advance", "body": {"output": "hall", "program_id": "P", "beat": 1}, "expect": {"status": "played", "mix": 2, "next_beat": 2}},
+    {"id": "withdraw", "op": "withdraw", "body": {"program_id": "P", "request_id": "R", "target": "T"}, "expect": {"status": "success", "receipt": {"status": "success", "outputs": ["main", "hall"]}}},
+    {"id": "main_second", "op": "advance", "body": {"output": "main", "program_id": "P", "beat": 2}, "expect": {"status": "played", "mix": 5, "contributions": [{"source_id": "B", "kind": "bed", "sample": 5}]}},
+    {"id": "hall_second", "op": "advance", "body": {"output": "hall", "program_id": "P", "beat": 2}, "expect": {"status": "played", "mix": 5, "contributions": [{"source_id": "B", "kind": "bed", "sample": 5}]}},
+    {"id": "query", "op": "query", "body": {"program_id": "P", "request_id": "R"}, "expect": {"target": "T", "status": "success"}},
+    {"id": "cut", "op": "issue", "body": {"program_id": "P", "request_id": "H"}, "expect": {"program_id": "P", "request_id": "H", "start_beat": 1, "end_beat": 6}}
+  ]
+}
