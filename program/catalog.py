@@ -1,5 +1,6 @@
 import json
 
+from program.alternates import AlternatesGroup
 from program.segments import make_segment
 from program.sources import Source, SourceKind
 from program.timeline import FrozenProgram, compile_timeline
@@ -15,6 +16,12 @@ class ProgramCatalog:
             CREATE TABLE IF NOT EXISTS programs (
                 program_id TEXT PRIMARY KEY,
                 content TEXT NOT NULL
+            )
+        ''')
+        self.connection.execute('''
+            CREATE TABLE IF NOT EXISTS program_alternates (
+                program_id TEXT PRIMARY KEY REFERENCES programs(program_id),
+                alternates TEXT
             )
         ''')
 
@@ -36,6 +43,15 @@ class ProgramCatalog:
         ''', (program.program_id, content))
         if cursor.rowcount == 0 and self._content(program.program_id) != content:
             raise RadioError(409, 'program_conflict', 'the original program is already frozen')
+        alternates = None
+        if program.alternates is not None:
+            alternates = json.dumps(program.alternates.render(), separators=(',', ':'))
+        cursor = self.connection.execute('''
+            INSERT INTO program_alternates (program_id, alternates) VALUES (?, ?)
+            ON CONFLICT (program_id) DO NOTHING
+        ''', (program.program_id, alternates))
+        if cursor.rowcount == 0 and self._alternates(program.program_id) != alternates:
+            raise RadioError(409, 'program_conflict', 'the original program is already frozen')
         return program.program_id
 
     def _content(self, program_id):
@@ -43,6 +59,12 @@ class ProgramCatalog:
             'SELECT content FROM programs WHERE program_id = ?', (program_id,)
         ).fetchone()
         return row['content'] if row is not None else None
+
+    def _alternates(self, program_id):
+        row = self.connection.execute(
+            'SELECT alternates FROM program_alternates WHERE program_id = ?', (program_id,)
+        ).fetchone()
+        return row['alternates'] if row is not None else None
 
     def get_frozen(self, program_id):
         require_id(program_id, 'program_id')
@@ -53,4 +75,9 @@ class ProgramCatalog:
         for item in json.loads(content):
             source = Source(item['source_id'], SourceKind(item['kind']))
             segments.append(make_segment(source, item['start'], item['end'], item['samples']))
-        return FrozenProgram(program_id, compile_timeline(segments))
+        group = None
+        encoded = self._alternates(program_id)
+        if encoded is not None:
+            data = json.loads(encoded)
+            group = AlternatesGroup(data['source_ids'][0], data['source_ids'][1], data['common_id'])
+        return FrozenProgram(program_id, compile_timeline(segments), group)

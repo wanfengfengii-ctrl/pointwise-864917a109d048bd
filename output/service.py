@@ -13,6 +13,7 @@ from audition.preview import preview
 from editorial.decisions import withdraw
 from editorial.ledger import WithdrawalLedger
 from editorial.receipts import query
+from editorial.selection import SelectionStore, select
 from handover.issue import issue
 from handover.read import read
 from handover.store import HandoverStore
@@ -22,7 +23,7 @@ from output.playback import advance
 from output.store import PlaybackStore
 from program.catalog import ProgramCatalog
 from program.release import release
-from radio_contract import RadioError, require_fields, require_int, require_output
+from radio_contract import AcceptedReply, RadioError, require_fields, require_int, require_output
 from radio_db import Database, transaction
 
 
@@ -53,12 +54,13 @@ def playback_snapshot(connection, *, output, program_id, beat=None):
 
 # Each route declares its wire fields independently of the Python handler signature.
 ROUTES = {
-    'release': (release, ('program_id', 'sources'), (), True),
+    'release': (release, ('program_id', 'sources'), ('alternates',), True),
     'preview': (preview, ('program_id', 'beat'), ('exclude',), False),
     'load': (load, ('output', 'program_id'), (), True),
     'advance': (advance, ('output', 'program_id', 'beat'), (), True),
     'withdraw': (withdraw, ('program_id', 'request_id', 'target'), (), True),
     'query': (query, ('program_id', 'request_id'), (), False),
+    'select': (select, ('program_id', 'request_id', 'source_id'), (), True),
     'issue': (issue, ('program_id', 'request_id'), (), True),
     'read': (read, ('handover_id',), (), False),
     'playback': (playback_snapshot, ('output', 'program_id'), ('beat',), False),
@@ -76,6 +78,7 @@ class RadioService:
             PlaybackStore(connection).initialize()
             PlaybackJournal(connection).initialize()
             WithdrawalLedger(connection).initialize()
+            SelectionStore(connection).initialize()
             HandoverStore(connection).initialize()
 
     def dispatch(self, operation, payload):
@@ -128,6 +131,8 @@ def serve(service, port=0):
                 self._send(200, result)
             except DropReply:
                 self.close_connection = True
+            except AcceptedReply as exc:
+                self._send(202, exc.body)
             except RadioError as exc:
                 self._send(exc.status, exc.body())
             except sqlite3.Error:

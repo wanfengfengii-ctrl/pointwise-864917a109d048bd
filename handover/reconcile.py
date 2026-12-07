@@ -22,6 +22,11 @@ class HandoverReport:
     withdrawals: tuple[dict, ...]
 
 
+@dataclass(frozen=True)
+class PairedHandoverReport(HandoverReport):
+    selection: dict | None
+
+
 def reconcile_cut(cut: HandoverCut):
     if tuple(item.output for item in cut.outputs) != OUTPUTS:
         raise RadioError(503, 'inconsistent_cut', 'both output cuts are required')
@@ -41,4 +46,8 @@ def reconcile_cut(cut: HandoverCut):
             raise RadioError(503, 'inconsistent_cut', 'output cut does not match its journal prefix')
         remaining = expected_beat if expected_beat < cut.end_beat else None
         reports.append(OutputReport(output.output, last, remaining, output.entries))
+    if cut.paired:
+        return PairedHandoverReport(
+            cut.program_id, cut.start_beat, cut.end_beat, tuple(reports), cut.withdrawals, cut.selection
+        )
     return HandoverReport(cut.program_id, cut.start_beat, cut.end_beat, tuple(reports), cut.withdrawals)

@@ -1,5 +1,6 @@
 from dataclasses import dataclass
 
+from program.alternates import AlternatesGroup
 from program.segments import Segment
 from program.sources import validate_unique_sources
 from radio_contract import RadioError, require_int
@@ -34,6 +35,7 @@ class Timeline:
 class FrozenProgram:
     program_id: str
     timeline: Timeline
+    alternates: AlternatesGroup | None = None
 
 
 def compile_timeline(segments):

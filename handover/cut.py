@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from editorial.receipts import read_visible_receipts
+from editorial.selection import SelectionStore
 from output.journal import PlaybackEntry, PlaybackJournal
 from radio_contract import OUTPUTS
 
@@ -19,6 +20,8 @@ class HandoverCut:
     end_beat: int
     outputs: tuple[OutputCut, ...]
     withdrawals: tuple[dict, ...]
+    paired: bool = False
+    selection: dict | None = None
 
 
 def capture_cut(connection, program):
@@ -29,4 +32,13 @@ def capture_cut(connection, program):
         through_beat = entries[-1].beat if entries else None
         outputs.append(OutputCut(output, through_beat, entries))
     withdrawals = read_visible_receipts(connection, program.program_id)
-    return HandoverCut(program.program_id, program.timeline.start, program.timeline.end, tuple(outputs), withdrawals)
+    paired = program.alternates is not None
+    selection = None
+    if paired:
+        found = SelectionStore(connection).find(program.program_id)
+        if found is not None:
+            selection = found.render()
+    return HandoverCut(
+        program.program_id, program.timeline.start, program.timeline.end,
+        tuple(outputs), withdrawals, paired, selection,
+    )

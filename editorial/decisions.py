@@ -4,6 +4,7 @@ from editorial.eligibility import inspect_target_airtime
 from editorial.ledger import WithdrawalLedger
 from editorial.receipts import make_receipt, render_record
 from editorial.requests import WithdrawalRequest, WithdrawalStatus, require_same_request
+from editorial.selection import Selection, SelectionStore
 from program.catalog import ProgramCatalog
 from program.sources import require_spoken_source
 from radio_contract import RadioError
@@ -19,6 +20,10 @@ def withdraw(connection, *, program_id, request_id, target, checkpoint=None):
         if existing is None:
             program = ProgramCatalog(connection).get_frozen(program_id)
             require_spoken_source(program.timeline.sources, target)
+            if program.alternates is not None:
+                selection = SelectionStore(connection).find(program_id)
+                if selection is not None and selection.source_id == target:
+                    raise RadioError(409, 'target_selected', 'the dedicated script cannot be withdrawn')
             preliminary = inspect_target_airtime(connection, request)
         else:
             require_same_request(existing.request, request)
@@ -60,4 +65,22 @@ def settle_withdrawal(connection, request, *, preliminary=None):
             evidence = inspect_target_airtime(connection, request)
         status = WithdrawalStatus.REJECTED if evidence.hits else WithdrawalStatus.SUCCESS
         receipt = asdict(make_receipt(request, status, evidence.hits))
-        return render_record(ledger.settle(request, status, receipt))
+        record = ledger.settle(request, status, receipt)
+        if status == WithdrawalStatus.SUCCESS:
+            select_surviving_candidate(connection, request)
+        return render_record(record)
+
+
+def select_surviving_candidate(connection, request):
+    # Withdrawing one candidate of a pending pair simultaneously designates the
+    # other. An existing selection (any basis) is left untouched.
+    program = ProgramCatalog(connection).get_frozen(request.program_id)
+    group = program.alternates
+    if group is None or request.target not in group.source_ids:
+        return
+    store = SelectionStore(connection)
+    if store.find(request.program_id) is not None:
+        return
+    other = group.second_id if request.target == group.first_id else group.first_id
+    basis = {'type': 'withdrawal', 'request_id': request.request_id}
+    store.save(Selection(request.program_id, other, basis))

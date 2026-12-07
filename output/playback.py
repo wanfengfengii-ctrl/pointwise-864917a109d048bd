@@ -4,11 +4,13 @@ from audition.contributions import Contribution, collect_contributions
 from audition.mix import mix_contributions
 from editorial.ledger import WithdrawalLedger
 from editorial.requests import WithdrawalStatus
+from editorial.selection import ALTERNATES_POLICY, Selection, SelectionStore
 from output.journal import PlaybackEntry, PlaybackJournal
 from output.progress import advance_position, require_next_beat
 from output.store import PlaybackStore
 from program.catalog import ProgramCatalog
-from radio_contract import require_id, require_output
+from program.sources import SourceKind
+from radio_contract import AcceptedReply, require_id, require_output
 
 
 @dataclass(frozen=True)
@@ -43,8 +45,32 @@ def advance(connection, *, output, program_id, beat):
         if record.status == WithdrawalStatus.SUCCESS:
             excluded.add(request.target)
 
-    result = mix_contributions(part for part in contributions if part.source_id not in excluded)
+    staged_selection = None
+    group = program.alternates
+    if group is not None and group.first_id in audible:
+        active = {part.source_id: part.sample for part in contributions}
+        beds = [part for part in contributions if part.source_id not in group.source_ids]
+        selection = SelectionStore(connection).find(program_id)
+        if selection is not None:
+            spoken = Contribution(selection.source_id, SourceKind.SPOKEN, active[selection.source_id])
+            result = mix_contributions([*beds, spoken])
+        elif active[group.first_id] == active[group.second_id]:
+            spoken = Contribution(group.common_id, SourceKind.SPOKEN, active[group.first_id])
+            result = mix_contributions([*beds, spoken])
+        elif ALTERNATES_POLICY == 'editor':
+            raise AcceptedReply({'status': 'pending', 'next_beat': beat})
+        else:
+            spoken = Contribution(group.first_id, SourceKind.SPOKEN, active[group.first_id])
+            result = mix_contributions([*beds, spoken])
+            staged_selection = Selection(
+                program_id, group.first_id, {'type': 'on_air', 'output': output, 'beat': beat}
+            )
+    else:
+        result = mix_contributions(part for part in contributions if part.source_id not in excluded)
+
     updated = advance_position(position, program.timeline)
     PlaybackJournal(connection).append(PlaybackEntry(output, program_id, beat, result.mix, result.contributions))
+    if staged_selection is not None:
+        SelectionStore(connection).save(staged_selection)
     store.save_progress(updated)
     return AdvanceResult('played', output, program_id, beat, updated.next_beat, result.mix, result.contributions)

@@ -11,6 +11,14 @@ class RadioError(Exception):
         return {'error': self.code, 'message': str(self)}
 
 
+class AcceptedReply(Exception):
+    """A business reply delivered with HTTP 202 instead of the usual 200."""
+
+    def __init__(self, body):
+        super().__init__(body)
+        self.body = body
+
+
 def require_id(value, field):
     if not isinstance(value, str) or not value.strip() or '\x00' in value:
         raise RadioError(400, 'invalid_id', f'{field} must be a nonempty identifier')
